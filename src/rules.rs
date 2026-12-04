@@ -7,6 +7,7 @@
 //! - marker files (.deja-dup-ignore / CACHEDIR.TAG) prune a directory's
 //!   contents, like restic's --exclude-if-present
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,8 +30,8 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// Read live settings via gsettings. Fails without a session bus (cron),
-    /// a rules snapshot fallback arrives in milestone 4.
+    /// Read live settings via gsettings. Fails without a session bus (cron);
+    /// the snapshot fallback lives in [`Rules::load`].
     pub fn from_gsettings() -> Result<Rules, String> {
         let excludes = get_strv("exclude-list")?;
         let includes = get_strv("include-list")?;
@@ -56,6 +57,32 @@ impl Rules {
         Ok(rules)
     }
 
+    /// Live gsettings when available; else the snapshot (cron has no
+    /// session bus). No guessing: a missing snapshot is an error that
+    /// says how to fix it.
+    pub fn load() -> Result<(Rules, Source), String> {
+        match Rules::from_gsettings() {
+            Ok(r) => Ok((r, Source::Live)),
+            Err(live_err) => {
+                let path = snapshot_path()
+                    .ok_or_else(|| "could not determine the config directory".to_string())?;
+                if !path.is_file() {
+                    return Err(format!(
+                        "gsettings unavailable ({live_err}) and no rules snapshot at {}; \
+                         run 'dupsize rules snapshot'",
+                        path.display()
+                    ));
+                }
+                let text = fs::read_to_string(&path)
+                    .map_err(|e| format!("could not read {}: {e}", path.display()))?;
+                let rules: Rules = serde_json::from_str(&text).map_err(|e| {
+                    format!("{} is not a valid rules snapshot: {e}", path.display())
+                })?;
+                Ok((rules, Source::Snapshot(path)))
+            }
+        }
+    }
+
     /// Would Deja Dup exclude this path? Literal match or built-in glob.
     /// Only meaningful for children of the walk root: like restic, excludes
     /// never apply to a source passed explicitly on the command line.
@@ -72,6 +99,35 @@ impl Rules {
 
 fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// Where the rules came from: live gsettings or the cron snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    Live,
+    Snapshot(PathBuf),
+}
+
+/// The cron fallback snapshot: $XDG_CONFIG_HOME/dupsize/rules.json.
+pub fn snapshot_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|c| c.join("dupsize").join("rules.json"))
+}
+
+/// Persist the live gsettings rules as the cron fallback. Needs the
+/// session bus: run it from a desktop session (`dupsize rules snapshot`,
+/// or `dupsize init`, which also writes one).
+pub fn write_snapshot() -> Result<PathBuf, String> {
+    let rules = Rules::from_gsettings()?;
+    let path =
+        snapshot_path().ok_or_else(|| "could not determine the config directory".to_string())?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+    }
+    let json = serde_json::to_string_pretty(&rules)
+        .map_err(|e| format!("could not serialize rules: {e}"))?;
+    fs::write(&path, json).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    Ok(path)
 }
 
 /// `gsettings get org.gnome.DejaDup <key>` as a string list.

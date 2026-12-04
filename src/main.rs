@@ -40,7 +40,10 @@ enum Cmd {
         path: Option<PathBuf>,
     },
     /// Show the effective exclusion rules Deja Dup will apply
-    Rules,
+    Rules {
+        #[command(subcommand)]
+        cmd: Option<RulesCmd>,
+    },
     /// How much space the marker files save in the backup
     Savings {
         /// Tree depth for the per-dir savings list; 0 = summary only
@@ -61,6 +64,21 @@ enum Cmd {
     /// Manage the marker files Deja Dup and restic honor
     #[command(subcommand)]
     Ignore(IgnoreCmd),
+    /// Cron mode: quiet backup estimate, JSON and threshold for scripts
+    Check {
+        /// Emit one machine-readable JSON object instead of a line
+        #[arg(long)]
+        json: bool,
+        /// Exit non-zero if the estimate exceeds this size, e.g. 30G
+        #[arg(long)]
+        max: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum RulesCmd {
+    /// Persist the live gsettings rules as the cron fallback snapshot
+    Snapshot,
 }
 
 #[derive(Subcommand)]
@@ -100,6 +118,19 @@ fn main() -> ExitCode {
     }
 }
 
+/// Live gsettings, else the cron snapshot with a warning. Every reading
+/// command goes through here so fallback behavior stays uniform.
+fn load_rules() -> Result<(Rules, rules::Source), String> {
+    let (rules, source) = Rules::load()?;
+    if let rules::Source::Snapshot(p) = &source {
+        eprintln!(
+            "warning: gsettings unavailable, using rules snapshot from {} (refresh with 'dupsize rules snapshot')",
+            p.display()
+        );
+    }
+    Ok((rules, source))
+}
+
 fn run(cmd: Cmd) -> Result<(), String> {
     match cmd {
         Cmd::Size {
@@ -108,7 +139,7 @@ fn run(cmd: Cmd) -> Result<(), String> {
             apparent_size,
             path,
         } => {
-            let rules = Rules::from_gsettings()?;
+            let (rules, _source) = load_rules()?;
             let root = match (&path, rules.roots.first()) {
                 (Some(p), _) => p.clone(),
                 (None, Some(r)) => r.clone(),
@@ -155,7 +186,7 @@ fn run(cmd: Cmd) -> Result<(), String> {
             Ok(())
         }
         Cmd::Savings { depth, all, path } => {
-            let rules = Rules::from_gsettings()?;
+            let (rules, _source) = load_rules()?;
             let root = match (&path, rules.roots.first()) {
                 (Some(p), _) => p.clone(),
                 (None, Some(r)) => r.clone(),
@@ -204,6 +235,15 @@ fn run(cmd: Cmd) -> Result<(), String> {
                 .map_err(|e| format!("could not write {}: {e}", path.display()))?;
             println!("wrote {}", path.display());
             println!("edit it to taste, then check the plan with: dupsize ignore auto");
+            // Cron has no session bus for gsettings; give it the rules
+            // snapshot too. Refreshing is always safe: derived state,
+            // not user content.
+            match rules::write_snapshot() {
+                Ok(p) => println!("wrote rules snapshot {}", p.display()),
+                Err(e) => eprintln!(
+                    "warning: rules snapshot not written ({e}); cron mode needs one, run 'dupsize rules snapshot' from your session"
+                ),
+            }
             Ok(())
         }
         Cmd::Ignore(IgnoreCmd::Auto {
@@ -239,7 +279,7 @@ fn run(cmd: Cmd) -> Result<(), String> {
                     render::human(file.gitignore_min)
                 );
             }
-            let rules = Rules::from_gsettings()?;
+            let (rules, _source) = load_rules()?;
             let root = match (&path, rules.roots.first()) {
                 (Some(p), _) => p.clone(),
                 (None, Some(r)) => r.clone(),
@@ -272,9 +312,77 @@ fn run(cmd: Cmd) -> Result<(), String> {
             }
             Ok(())
         }
-        Cmd::Rules => {
-            let rules = Rules::from_gsettings()?;
-            println!("source: gsettings (live)");
+        Cmd::Check { json, max } => {
+            let (rules, source) = Rules::load()?;
+            let source_name = match &source {
+                rules::Source::Live => "gsettings",
+                rules::Source::Snapshot(p) => {
+                    eprintln!(
+                        "warning: gsettings unavailable, using rules snapshot from {} (refresh with 'dupsize rules snapshot')",
+                        p.display()
+                    );
+                    "snapshot"
+                }
+            };
+            // The whole point of cron mode: one quiet line, stable fields.
+            let opts = walker::WalkOptions {
+                apparent_size: false,
+                honor_markers: true,
+            };
+            let mut total = 0u64;
+            let mut warnings = 0usize;
+            for r in &rules.roots {
+                if !r.is_dir() {
+                    return Err(format!("{} is not a directory", r.display()));
+                }
+                let res = walker::walk(r, &rules, opts);
+                total += res.root.total();
+                warnings += res.warnings.len();
+            }
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "bytes": total,
+                        "human": render::human(total),
+                        "roots": rules.roots,
+                        "warnings": warnings,
+                        "source": source_name,
+                    })
+                );
+            } else {
+                println!(
+                    "{} {} bytes, {warnings} unreadable dirs, source: {source_name}",
+                    render::human(total),
+                    total
+                );
+            }
+            // The one anomaly cron should wake somebody for: growth.
+            if let Some(m) = &max {
+                let limit = markers::parse_size(m).map_err(|e| format!("--max: {e}"))?;
+                if total > limit {
+                    return Err(format!(
+                        "backup estimate {} exceeds --max {m}",
+                        render::human(total)
+                    ));
+                }
+            }
+            Ok(())
+        }
+        Cmd::Rules { cmd } => {
+            match cmd {
+                Some(RulesCmd::Snapshot) => {
+                    let path = rules::write_snapshot()?;
+                    println!("wrote rules snapshot to {}", path.display());
+                    return Ok(());
+                }
+                None => {}
+            }
+            let (rules, source) = Rules::load()?;
+            match &source {
+                rules::Source::Live => println!("source: gsettings (live)"),
+                rules::Source::Snapshot(p) => println!("source: snapshot ({})", p.display()),
+            }
             println!("\ninclude roots:");
             for r in &rules.roots {
                 println!("  {}", r.display());

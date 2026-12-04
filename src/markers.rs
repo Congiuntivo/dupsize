@@ -151,7 +151,7 @@ fn parse_on_off(s: &str) -> Result<bool, String> {
 
 /// `512`, `10M`, `1G` ... in bytes (binary units, like the sizes dupsize
 /// prints).
-fn parse_size(s: &str) -> Result<u64, String> {
+pub fn parse_size(s: &str) -> Result<u64, String> {
     let s = s.trim();
     let (num, mult) = match s.as_bytes().last() {
         Some(b'k' | b'K') => (&s[..s.len() - 1], 1024u64),
