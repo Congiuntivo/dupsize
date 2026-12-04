@@ -1,9 +1,11 @@
 //! dupsize: what would my Deja Dup backup actually contain?
 
+mod markers;
 mod render;
 mod rules;
 mod walker;
 
+use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -48,6 +50,30 @@ enum Cmd {
         #[arg(short, long)]
         all: bool,
         /// Analyze this path instead of the Deja Dup include root
+        path: Option<PathBuf>,
+    },
+    /// Write the default ignore-patterns file to the config directory
+    Init {
+        /// Overwrite an existing patterns file (your edits are lost)
+        #[arg(long)]
+        force: bool,
+    },
+    /// Manage the marker files Deja Dup and restic honor
+    #[command(subcommand)]
+    Ignore(IgnoreCmd),
+}
+
+#[derive(Subcommand)]
+enum IgnoreCmd {
+    /// Find junk directories and mark them for the backup to skip
+    Auto {
+        /// Write the markers; without this flag nothing is written
+        #[arg(long)]
+        apply: bool,
+        /// Read patterns from this file instead of the default location
+        #[arg(long)]
+        patterns: Option<PathBuf>,
+        /// Scan this path instead of the Deja Dup include root
         path: Option<PathBuf>,
     },
 }
@@ -158,6 +184,82 @@ fn run(cmd: Cmd) -> Result<(), String> {
                 for w in &res.warnings {
                     eprintln!("warning: could not read {}", w.display());
                 }
+            }
+            Ok(())
+        }
+        Cmd::Init { force } => {
+            let path = markers::patterns_path()
+                .ok_or_else(|| "could not determine the config directory".to_string())?;
+            if path.exists() && !force {
+                return Err(format!(
+                    "{} already exists; edit it, or pass --force to overwrite",
+                    path.display()
+                ));
+            }
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+            }
+            fs::write(&path, markers::DEFAULT_PATTERNS)
+                .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+            println!("wrote {}", path.display());
+            println!("edit it to taste, then check the plan with: dupsize ignore auto");
+            Ok(())
+        }
+        Cmd::Ignore(IgnoreCmd::Auto {
+            apply,
+            patterns,
+            path,
+        }) => {
+            let pfile = match patterns {
+                Some(p) => p,
+                None => markers::patterns_path()
+                    .ok_or_else(|| "could not determine the config directory".to_string())?,
+            };
+            // No silent defaults when the action writes into the home:
+            // the patterns file is explicit consent, created by the user.
+            if !pfile.is_file() {
+                return Err(format!(
+                    "no patterns file at {}; run 'dupsize init'",
+                    pfile.display()
+                ));
+            }
+            let text = fs::read_to_string(&pfile)
+                .map_err(|e| format!("could not read {}: {e}", pfile.display()))?;
+            let pats = markers::parse_patterns(&text)?;
+            if pats.is_empty() {
+                return Err(format!("{} contains no patterns", pfile.display()));
+            }
+            let rules = Rules::from_gsettings()?;
+            let root = match (&path, rules.roots.first()) {
+                (Some(p), _) => p.clone(),
+                (None, Some(r)) => r.clone(),
+                (None, None) => return Err("no include root and no path given".into()),
+            };
+            let res = markers::plan(&root, &rules, &pats);
+            if res.planned.is_empty() {
+                println!("nothing to mark");
+            } else {
+                if apply {
+                    markers::apply(&res.planned)?;
+                    println!("marked {} directories:", res.planned.len());
+                } else {
+                    println!(
+                        "dry run: {} directories would get markers (pass --apply to write)",
+                        res.planned.len()
+                    );
+                }
+                for p in &res.planned {
+                    let kind = if p.tag_cache {
+                        "CACHEDIR.TAG"
+                    } else {
+                        ".deja-dup-ignore"
+                    };
+                    println!("{kind:<16}{}", p.dir.display());
+                }
+            }
+            for w in &res.warnings {
+                eprintln!("warning: could not read {}", w.display());
             }
             Ok(())
         }
