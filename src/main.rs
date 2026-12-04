@@ -395,6 +395,13 @@ fn run(cmd: Cmd) -> Result<(), String> {
             for d in &rules.dead {
                 println!("  {d}");
             }
+            if !rules.dead.is_empty() {
+                println!();
+                println!("hint: wildcard entries never take effect in Deja Dup, so these");
+                println!("directories are being backed up right now. Mark them instead:");
+                println!("  dupsize init          # write the patterns file, edit it to taste");
+                println!("  dupsize ignore auto   # dry-run the marker plan, --apply to write");
+            }
             println!("\nbuilt-in ignores:");
             for b in &rules.builtins {
                 println!("  {b}");
