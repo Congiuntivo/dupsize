@@ -39,6 +39,17 @@ enum Cmd {
     },
     /// Show the effective exclusion rules Deja Dup will apply
     Rules,
+    /// How much space the marker files save in the backup
+    Savings {
+        /// Tree depth for the per-dir savings list; 0 = summary only
+        #[arg(short, long, default_value_t = 0)]
+        depth: u32,
+        /// Include hidden directories
+        #[arg(short, long)]
+        all: bool,
+        /// Analyze this path instead of the Deja Dup include root
+        path: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -113,6 +124,39 @@ fn run(cmd: Cmd) -> Result<(), String> {
                     for w in &res.warnings {
                         eprintln!("warning: could not read {}", w.display());
                     }
+                }
+            }
+            Ok(())
+        }
+        Cmd::Savings { depth, all, path } => {
+            let rules = Rules::from_gsettings()?;
+            let root = match (&path, rules.roots.first()) {
+                (Some(p), _) => p.clone(),
+                (None, Some(r)) => r.clone(),
+                (None, None) => return Err("no include root and no path given".into()),
+            };
+            // Two walks: backup reality vs the no-markers world. Excludes
+            // apply in both; only markers differ.
+            let with = walker::walk(
+                &root,
+                &rules,
+                walker::WalkOptions {
+                    apparent_size: false,
+                    honor_markers: true,
+                },
+            );
+            let without = walker::walk(
+                &root,
+                &rules,
+                walker::WalkOptions {
+                    apparent_size: false,
+                    honor_markers: false,
+                },
+            );
+            render::print_savings(&with, &without, depth, all);
+            for res in [&with, &without] {
+                for w in &res.warnings {
+                    eprintln!("warning: could not read {}", w.display());
                 }
             }
             Ok(())

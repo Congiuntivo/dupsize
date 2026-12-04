@@ -65,6 +65,48 @@ fn print_node(node: &DirNode, level: u32, max_level: u32, all: bool) {
     }
 }
 
+/// Savings report: how much the marker files prune, per directory.
+pub fn print_savings(with: &WalkResult, without: &WalkResult, depth: u32, all: bool) {
+    println!("backup now:      {}", human(with.root.total()));
+    println!("without markers: {}", human(without.root.total()));
+    println!(
+        "markers save:    {}",
+        human(without.root.total().saturating_sub(with.root.total()))
+    );
+    if depth > 0 {
+        println!();
+        savings_node(&with.root, &without.root, 1, depth, all);
+    }
+}
+
+fn savings_node(with: &DirNode, without: &DirNode, level: u32, max_level: u32, all: bool) {
+    if level > max_level {
+        return;
+    }
+    let mut pairs: Vec<(&DirNode, &DirNode)> = Vec::new();
+    for wo in &without.children {
+        if let Some(w) = with.children.iter().find(|c| c.path == wo.path) {
+            pairs.push((w, wo));
+        }
+    }
+    pairs.sort_by(|a, b| a.1.path.as_os_str().cmp(b.1.path.as_os_str()));
+    for (w, wo) in pairs {
+        let name = wo
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !all && name.starts_with('.') {
+            continue;
+        }
+        let saved = wo.total().saturating_sub(w.total());
+        if saved > 0 {
+            println!("{}\t{}", human(saved), wo.path.display());
+        }
+        savings_node(w, wo, level + 1, max_level, all);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
