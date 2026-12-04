@@ -39,7 +39,11 @@ dist
 .gradle
 .tox
 .mypy_cache
-*cache* -> CACHEDIR.TAG
+# Exact names only: a greedy '*cache*' would also match real source
+# directories that happen to be named like caches (e.g. 'dk/cachet').
+cache -> CACHEDIR.TAG
+.cache -> CACHEDIR.TAG
+Cache -> CACHEDIR.TAG
 ";
 
 /// One line of the patterns file.
@@ -239,7 +243,7 @@ mod tests {
             "proj/node_modules/dep",
             "proj/.venv/lib",
             "proj/src",
-            "model_cache/v1",
+            "cache/v1",
             "marked/node_modules",
             "excluded/node_modules",
         ] {
@@ -247,7 +251,7 @@ mod tests {
         }
         write_file(&root.join("proj/node_modules/dep/blob.bin"), 100);
         write_file(&root.join("proj/src/main.rs"), 10);
-        write_file(&root.join("model_cache/v1/blob.bin"), 200);
+        write_file(&root.join("cache/v1/blob.bin"), 200);
         write_file(&root.join("marked/.deja-dup-ignore"), 0);
         write_file(&root.join("marked/node_modules/blob.bin"), 50);
         write_file(&root.join("excluded/node_modules/blob.bin"), 50);
@@ -281,11 +285,11 @@ mod tests {
             .planned
             .iter()
             .any(|p| p.dir == root.join("proj/.venv") && !p.tag_cache));
-        // *cache* pattern picks the tag kind
+        // the exact-name cache pattern picks the tag kind
         assert!(res
             .planned
             .iter()
-            .any(|p| p.dir == root.join("model_cache") && p.tag_cache));
+            .any(|p| p.dir == root.join("cache") && p.tag_cache));
         // root, already-marked subtrees and excluded dirs stay untouched
         for absent in [
             root.clone(),
@@ -308,7 +312,7 @@ mod tests {
         let res = plan(&root, &rules, &pats);
         apply(&res.planned).unwrap();
 
-        let tag = fs::read_to_string(root.join("model_cache/CACHEDIR.TAG")).unwrap();
+        let tag = fs::read_to_string(root.join("cache/CACHEDIR.TAG")).unwrap();
         assert!(tag.starts_with(CACHEDIR_SIGNATURE));
         assert!(root.join("proj/node_modules/.deja-dup-ignore").exists());
 
