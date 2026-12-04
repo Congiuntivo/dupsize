@@ -10,6 +10,8 @@ clap = { version = "4", features = ["derive"] }
 dirs = "6"
 ignore = "0.4.35"
 libc = "0.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 
 [dev-dependencies]
 tempfile = "3"

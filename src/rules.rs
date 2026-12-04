@@ -10,9 +10,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::{Deserialize, Serialize};
+
 pub const MARKERS: [&str; 2] = [".deja-dup-ignore", "CACHEDIR.TAG"];
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Rules {
     /// Walk roots (Deja Dup include-list, default $HOME).
     pub roots: Vec<PathBuf>,
@@ -272,5 +274,21 @@ mod tests {
         let b = builtin_patterns();
         assert!(b.iter().any(|p| p.ends_with("/.cache")));
         assert!(b.iter().any(|p| p.ends_with("/.var/app/*/cache")));
+    }
+
+    #[test]
+    fn snapshot_round_trips() {
+        let rules = Rules {
+            roots: vec![PathBuf::from("/home/a")],
+            literals: vec![PathBuf::from("/home/a/.cache")],
+            dead: vec!["**".into()],
+            builtins: vec!["/home/a/.cache".into()],
+        };
+        let json = serde_json::to_string(&rules).unwrap();
+        let back: Rules = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.roots, rules.roots);
+        assert_eq!(back.literals, rules.literals);
+        assert_eq!(back.dead, rules.dead);
+        assert_eq!(back.builtins, rules.builtins);
     }
 }
