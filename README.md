@@ -18,7 +18,7 @@ Inspired by [deja-dup-auto-ignore](https://github.com/upsuper/deja-dup-auto-igno
     dupsize size -d 2 -a        # two levels, hidden dirs included
     dupsize size ~/some/dir     # check an arbitrary subtree
     dupsize size --apparent-size  # st_size instead of disk blocks
-    dupsize rules               # the effective exclusion rules, incl. dead wildcards
+    dupsize rules               # the effective exclusion rules, with conversion hints
     dupsize savings             # how much your marker files are saving you
     dupsize savings -d 1        # ...and where, per directory
     dupsize init                # write the default ignore-patterns file, then edit it
@@ -28,8 +28,6 @@ Inspired by [deja-dup-auto-ignore](https://github.com/upsuper/deja-dup-auto-igno
     dupsize check               # cron mode: one quiet line
     dupsize check --json        # ...machine-readable
     dupsize check --max 30G     # exit non-zero if the estimate balloons
-
-Planned: dead-wildcard conversion hints, optional parallel walker.
 
 ## Cron mode (check)
 
@@ -121,7 +119,9 @@ Review the dry run before `--apply`, as with everything else.
 
 - The estimate is for a full fresh backup; restic's incremental dedup and compression are not modeled.
 - Directory inodes themselves are not counted (`du` counts them; roughly 4K per dir).
-- `CACHEDIR.TAG` is detected by presence; restic also checks the file's signature. In practice every tool writes a valid one.
+- `CACHEDIR.TAG` is detected by presence; restic also checks the file's signature. In practice every tool writes a valid one, and dupsize's own tags carry the real signature.
+- `savings` analyzes the first include root (or the path you pass); setups with several include roots are rare.
+- The walker is deliberately sequential: a cold full-home walk runs in ~9 s here, well under the point where a parallel walker would pay for its complexity.
 
 ## License
 
