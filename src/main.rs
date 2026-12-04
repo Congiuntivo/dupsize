@@ -1,0 +1,142 @@
+//! dupsize: what would my Deja Dup backup actually contain?
+
+mod render;
+mod rules;
+mod walker;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use rules::Rules;
+
+#[derive(Parser)]
+#[command(
+    name = "dupsize",
+    version,
+    about = "What would my Deja Dup backup actually contain?"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Cmd>,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Estimated size of the next backup (default when no subcommand given)
+    Size {
+        /// Tree depth to show; 0 prints only the grand total
+        #[arg(short, long, default_value_t = 0)]
+        depth: u32,
+        /// Include hidden directories in the tree
+        #[arg(short, long)]
+        all: bool,
+        /// Count st_size instead of disk blocks (du counts blocks)
+        #[arg(long)]
+        apparent_size: bool,
+        /// Walk this path instead of the Deja Dup include root
+        path: Option<PathBuf>,
+    },
+    /// Show the effective exclusion rules Deja Dup will apply
+    Rules,
+}
+
+fn main() -> ExitCode {
+    // Behave like a normal Unix tool when piped into `head`: die silently
+    // on SIGPIPE instead of panicking on a closed stdout.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+    let cli = Cli::parse();
+    let cmd = cli.command.unwrap_or(Cmd::Size {
+        depth: 0,
+        all: false,
+        apparent_size: false,
+        path: None,
+    });
+    match run(cmd) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("dupsize: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cmd: Cmd) -> Result<(), String> {
+    match cmd {
+        Cmd::Size {
+            depth,
+            all,
+            apparent_size,
+            path,
+        } => {
+            let rules = Rules::from_gsettings()?;
+            let root = match (&path, rules.roots.first()) {
+                (Some(p), _) => p.clone(),
+                (None, Some(r)) => r.clone(),
+                (None, None) => return Err("no include root and no path given".into()),
+            };
+            // Deja Dup supports multiple include roots; walk them all.
+            let roots: Vec<PathBuf> = if path.is_some() {
+                vec![root]
+            } else {
+                rules.roots.clone()
+            };
+
+            let opts = walker::WalkOptions {
+                apparent_size,
+                honor_markers: true,
+            };
+
+            let mut results = Vec::new();
+            for r in &roots {
+                if !r.is_dir() {
+                    return Err(format!("{} is not a directory", r.display()));
+                }
+                results.push(walker::walk(r, &rules, opts));
+            }
+
+            if roots.len() == 1 {
+                let res = &results[0];
+                render::print_size(res, depth, all);
+                for w in &res.warnings {
+                    eprintln!("warning: could not read {}", w.display());
+                }
+            } else {
+                let total: u64 = results.iter().map(|r| r.root.total()).sum();
+                for (r, res) in roots.iter().zip(&results) {
+                    println!("{}\t{}", render::human(res.root.total()), r.display());
+                }
+                println!("total\t{}", render::human(total));
+                for res in &results {
+                    for w in &res.warnings {
+                        eprintln!("warning: could not read {}", w.display());
+                    }
+                }
+            }
+            Ok(())
+        }
+        Cmd::Rules => {
+            let rules = Rules::from_gsettings()?;
+            println!("source: gsettings (live)");
+            println!("\ninclude roots:");
+            for r in &rules.roots {
+                println!("  {}", r.display());
+            }
+            println!("\nhonored excludes (literal paths):");
+            for l in &rules.literals {
+                println!("  {}", l.display());
+            }
+            println!("\ndead excludes (wildcards; Deja Dup ignores them too):");
+            for d in &rules.dead {
+                println!("  {d}");
+            }
+            println!("\nbuilt-in ignores:");
+            for b in &rules.builtins {
+                println!("  {b}");
+            }
+            Ok(())
+        }
+    }
+}
