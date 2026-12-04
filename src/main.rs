@@ -226,9 +226,18 @@ fn run(cmd: Cmd) -> Result<(), String> {
             }
             let text = fs::read_to_string(&pfile)
                 .map_err(|e| format!("could not read {}: {e}", pfile.display()))?;
-            let pats = markers::parse_patterns(&text)?;
-            if pats.is_empty() {
-                return Err(format!("{} contains no patterns", pfile.display()));
+            let file = markers::parse_file(&text)?;
+            if file.patterns.is_empty() && !file.gitignore {
+                return Err(format!(
+                    "{} contains no patterns and gitignore is off",
+                    pfile.display()
+                ));
+            }
+            if file.gitignore {
+                println!(
+                    "gitignore-aware marking on (floor {})",
+                    render::human(file.gitignore_min)
+                );
             }
             let rules = Rules::from_gsettings()?;
             let root = match (&path, rules.roots.first()) {
@@ -236,7 +245,7 @@ fn run(cmd: Cmd) -> Result<(), String> {
                 (None, Some(r)) => r.clone(),
                 (None, None) => return Err("no include root and no path given".into()),
             };
-            let res = markers::plan(&root, &rules, &pats);
+            let res = markers::plan(&root, &rules, &file);
             if res.planned.is_empty() {
                 println!("nothing to mark");
             } else {
