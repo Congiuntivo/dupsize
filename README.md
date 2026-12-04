@@ -24,8 +24,46 @@ Inspired by [deja-dup-auto-ignore](https://github.com/upsuper/deja-dup-auto-igno
     dupsize init                # write the default ignore-patterns file, then edit it
     dupsize ignore auto         # dry run: which junk dirs would get a marker?
     dupsize ignore auto --apply # write the markers
+    dupsize rules snapshot      # persist live rules for cron (no session bus there)
+    dupsize check               # cron mode: one quiet line
+    dupsize check --json        # ...machine-readable
+    dupsize check --max 30G     # exit non-zero if the estimate balloons
 
-Planned: `check --json` (cron mode).
+Planned: dead-wildcard conversion hints, optional parallel walker.
+
+## Cron mode (check)
+
+`dupsize check` is the nightly version of `dupsize`: one quiet line
+(`19G 20751659008 bytes, 0 unreadable dirs, source: gsettings`), `--json`
+for scripts, and `--max 30G` to exit non-zero when the estimate balloons.
+
+The cron catch: there is no session bus, so gsettings may be unreadable.
+check falls back to the rules snapshot (`dupsize rules snapshot` writes
+it; `dupsize init` writes one too) and says so on stderr. Nothing is
+guessed: without a snapshot it errors and tells you exactly what to run.
+
+A weekly estimate in the journal, via systemd user units:
+
+    # ~/.config/systemd/user/dupsize.service
+    [Unit]
+    Description=dupsize backup estimate
+
+    [Service]
+    Type=oneshot
+    ExecStart=%h/.local/bin/dupsize check
+
+    # ~/.config/systemd/user/dupsize.timer
+    [Unit]
+    Description=weekly dupsize backup estimate
+
+    [Timer]
+    OnCalendar=weekly
+    Persistent=true
+
+    [Install]
+    WantedBy=timers.target
+
+    systemctl --user enable --now dupsize.timer
 
 ## Marking junk (init + ignore auto)
 
