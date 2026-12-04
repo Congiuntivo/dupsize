@@ -21,8 +21,38 @@ Inspired by [deja-dup-auto-ignore](https://github.com/upsuper/deja-dup-auto-igno
     dupsize rules               # the effective exclusion rules, incl. dead wildcards
     dupsize savings             # how much your marker files are saving you
     dupsize savings -d 1        # ...and where, per directory
+    dupsize init                # write the default ignore-patterns file, then edit it
+    dupsize ignore auto         # dry run: which junk dirs would get a marker?
+    dupsize ignore auto --apply # write the markers
 
-Planned: `ignore auto` (seed markers, dry-run by default), `check --json` (cron mode).
+Planned: gitignore-aware marking, `check --json` (cron mode).
+
+## Marking junk (init + ignore auto)
+
+`ignore auto` seeds the marker files that `savings` measures. It finds
+junk directories by name (`node_modules`, `.venv`, `__pycache__`,
+`target`, ...) and marks them so Deja Dup (and any restic backup) skips
+their contents. It errs on the careful side:
+
+- **Nothing is written without consent.** The patterns file is required,
+  not silently defaulted: `dupsize init` writes it (refusing to overwrite
+  unless `--force`), `ignore auto` without it tells you to run `init`.
+- **Dry run by default.** The plan is printed first; only `--apply`
+  writes. Review it: a marker means "never back this up again".
+- **Idempotent.** Directories that already hold a marker are skipped and
+  never descended into, so cargo's own `target/CACHEDIR.TAG` files are
+  left alone.
+- **Never the wrong targets.** The walk root is never marked, and
+  directories already excluded by Deja Dup rules never get pointless
+  markers.
+- **Real tag signatures.** `CACHEDIR.TAG` files carry the canonical
+  43-byte header from the [cache directory tagging spec](https://bford.info/cachedir/spec.html),
+  byte-identical to what uv writes.
+
+Patterns live at `~/.config/dupsize/ignore-patterns` (`$XDG_CONFIG_HOME`
+honored): one directory-name glob per line, comments with `#`, and
+`-> CACHEDIR.TAG` to tag a directory as a regenerable cache instead.
+First match wins, so order is meaningful.
 
 ## How it counts (mirrors Deja Dup / restic exactly)
 
