@@ -25,7 +25,7 @@ Inspired by [deja-dup-auto-ignore](https://github.com/upsuper/deja-dup-auto-igno
     dupsize ignore auto         # dry run: which junk dirs would get a marker?
     dupsize ignore auto --apply # write the markers
 
-Planned: gitignore-aware marking, `check --json` (cron mode).
+Planned: `check --json` (cron mode).
 
 ## Marking junk (init + ignore auto)
 
@@ -53,6 +53,23 @@ Patterns live at `~/.config/dupsize/ignore-patterns` (`$XDG_CONFIG_HOME`
 honored): one directory-name glob per line, comments with `#`, and
 `-> CACHEDIR.TAG` to tag a directory as a regenerable cache instead.
 First match wins, so order is meaningful.
+
+### Gitignore-aware marking (opt-in)
+
+Your ML project's `data/` sits in `.gitignore`, yet gigabytes of it flow
+into every backup, because neither Deja Dup nor restic reads gitignore
+files. Two lines in the patterns file close that gap:
+
+    gitignore = on
+    gitignore-min = 100M
+
+Matching runs on the same engine ripgrep uses, so nested `.gitignore`
+files, negations and `.git/info/exclude` behave exactly like git. Only
+directories git ignores *completely* become candidates, and only when
+they hold at least `gitignore-min` of backup-visible data: gitignored
+can still be precious (a `.env`, the only copy of a dataset), so small
+ignored things stay backed up while giant regenerable blobs get pruned.
+Review the dry run before `--apply`, as with everything else.
 
 ## How it counts (mirrors Deja Dup / restic exactly)
 
