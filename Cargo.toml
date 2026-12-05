@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2021"
 description = "What would my Deja Dup backup actually contain?"
 license = "GPL-3.0-or-later"
+repository = "https://github.com/Congiuntivo/dupsize"
+readme = "README.md"
+keywords = ["backup", "deja-dup", "restic", "disk-usage"]
+categories = ["command-line-utilities"]
+exclude = [".githooks"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
