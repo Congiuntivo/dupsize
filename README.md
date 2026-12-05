@@ -16,10 +16,25 @@ and reporting on what they save you.
 
 ## Install
 
+From crates.io:
+
 ```shell
+cargo install dupsize
+```
+
+Or build from source:
+
+```shell
+git clone https://github.com/Congiuntivo/dupsize
+cd dupsize
 cargo build --release
 cp target/release/dupsize ~/.local/bin/
-dupsize init     # first run: write the patterns file and rules snapshot
+```
+
+Either way, finish with a first run:
+
+```shell
+dupsize init   # first run: write the patterns file and rules snapshot
 ```
 
 ## Quick start
@@ -86,7 +101,8 @@ ignored things stay backed up while giant regenerable blobs get pruned.
 To avoid big surprises and running out of backup space, put the marker
 seeding on a schedule. Three steps with systemd user units:
 
-1. Save the service unit at `~/.config/systemd/user/dupsize.service`:
+1. Save the service unit at `~/.config/systemd/user/dupsize.service`
+   (adjust the path if your dupsize lives elsewhere: `which dupsize`):
 
    ```ini
    [Unit]
@@ -94,7 +110,8 @@ seeding on a schedule. Three steps with systemd user units:
 
    [Service]
    Type=oneshot
-   ExecStart=%h/.local/bin/dupsize ignore auto --apply
+   # cargo install puts dupsize in ~/.cargo/bin
+   ExecStart=%h/.cargo/bin/dupsize ignore auto --apply
    ```
 
 2. Save the timer at `~/.config/systemd/user/dupsize.timer`:
