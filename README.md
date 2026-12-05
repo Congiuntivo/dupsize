@@ -11,64 +11,31 @@ Inspired by [deja-dup-auto-ignore](https://github.com/upsuper/deja-dup-auto-igno
     cargo build --release
     cp target/release/dupsize ~/.local/bin/
 
+## Quick start
+
+    dupsize                      # the honest number: how big is the next backup?
+    dupsize rules | head -30     # what gets skipped, and which excludes never worked
+    dupsize savings              # what your markers are saving you today
+    dupsize init                 # write the patterns file, then edit it to taste
+    dupsize ignore auto          # dry run: which junk dirs would get a marker?
+    dupsize ignore auto --apply  # write the markers
+    dupsize savings              # the same number again: the difference you just made
+
 ## Usage
 
-    dupsize                    # how big would the next backup be?
-    dupsize size -d 1           # du-style tree, one level deep
-    dupsize size -d 2 -a        # two levels, hidden dirs included
-    dupsize size ~/some/dir     # check an arbitrary subtree
-    dupsize size --apparent-size  # st_size instead of disk blocks
-    dupsize rules               # the effective exclusion rules, with conversion hints
-    dupsize savings             # how much your marker files are saving you
-    dupsize savings -d 1        # ...and where, per directory
-    dupsize init                # write the default ignore-patterns file, then edit it
-    dupsize ignore auto         # dry run: which junk dirs would get a marker?
-    dupsize ignore auto --apply # write the markers
-    dupsize rules snapshot      # persist live rules for cron (no session bus there)
-    dupsize check               # cron mode: one quiet line
-    dupsize check --json        # ...machine-readable
-    dupsize check --max 30G     # exit non-zero if the estimate balloons
-
-## Cron mode (check)
-
-`dupsize check` is the nightly version of `dupsize`: one quiet line
-(`19G 20751659008 bytes, 0 unreadable dirs, source: gsettings`), `--json`
-for scripts, and `--max 30G` to exit non-zero when the estimate balloons.
-
-The cron catch: there is no session bus, so gsettings may be unreadable.
-check falls back to the rules snapshot (`dupsize rules snapshot` writes
-it; `dupsize init` writes one too) and says so on stderr. Nothing is
-guessed: without a snapshot it errors and tells you exactly what to run.
-
-A weekly estimate in the journal, via systemd user units:
-
-    # ~/.config/systemd/user/dupsize.service
-    [Unit]
-    Description=dupsize backup estimate
-
-    [Service]
-    Type=oneshot
-    ExecStart=%h/.local/bin/dupsize check
-
-    # ~/.config/systemd/user/dupsize.timer
-    [Unit]
-    Description=weekly dupsize backup estimate
-
-    [Timer]
-    OnCalendar=weekly
-    Persistent=true
-
-    [Install]
-    WantedBy=timers.target
-
-    systemctl --user enable --now dupsize.timer
+    dupsize size [-d N] [-a] [--apparent-size] [PATH]   # the estimate (default command)
+    dupsize savings [-d N] [-a] [PATH]                  # markers' effect, per directory
+    dupsize rules [snapshot]                            # effective rules; snapshot persists them for cron
+    dupsize init [--force]                              # write the default patterns file
+    dupsize ignore auto [--apply] [--patterns FILE] [PATH]   # plan or seed markers
+    dupsize check [--json] [--max SIZE]                 # one-line estimate for scripts
 
 ## Marking junk (init + ignore auto)
 
-`ignore auto` seeds the marker files that `savings` measures. It finds
+`ignore auto` seeds the marker files that `savings` measures: it finds
 junk directories by name (`node_modules`, `.venv`, `__pycache__`,
-`target`, ...) and marks them so Deja Dup (and any restic backup) skips
-their contents. It errs on the careful side:
+`target`, ...) and drops a marker in each, so the backup skips their
+contents from then on. It errs on the careful side:
 
 - **Nothing is written without consent.** The patterns file is required,
   not silently defaulted: `dupsize init` writes it (refusing to overwrite
@@ -105,7 +72,49 @@ directories git ignores *completely* become candidates, and only when
 they hold at least `gitignore-min` of backup-visible data: gitignored
 can still be precious (a `.env`, the only copy of a dataset), so small
 ignored things stay backed up while giant regenerable blobs get pruned.
-Review the dry run before `--apply`, as with everything else.
+
+## Scheduled marking (cron)
+
+The point of automation: junk never gets the chance to accumulate. Run
+the seeding on a timer and every new `node_modules`, `venv` or ignored
+dataset is marked within a week of appearing, so the backup stays
+boring.
+
+    # ~/.config/systemd/user/dupsize.service
+    [Unit]
+    Description=dupsize marker seeding
+
+    [Service]
+    Type=oneshot
+    ExecStart=%h/.local/bin/dupsize ignore auto --apply
+
+    # ~/.config/systemd/user/dupsize.timer
+    [Unit]
+    Description=weekly dupsize marker seeding
+
+    [Timer]
+    OnCalendar=weekly
+    Persistent=true
+
+    [Install]
+    WantedBy=timers.target
+
+    systemctl --user enable --now dupsize.timer
+
+Every run logs what it marked to the journal
+(`journalctl --user -u dupsize.service`), so even unattended there is
+a paper trail.
+
+One catch: cron has no session bus, so gsettings may be unreadable
+when the timer fires. `dupsize init` also writes a rules snapshot
+(`~/.config/dupsize/rules.json`) and every command falls back to it
+with a warning; `dupsize rules snapshot` refreshes it after you edit
+your Deja Dup settings. Nothing is guessed: without a snapshot the run
+errors and says exactly what to run.
+
+Unattended `--apply` stays your decision: it only writes markers for
+the patterns in your own patterns file, and gitignore-aware marking
+keeps its size floor even in the middle of the night.
 
 ## How it counts (mirrors Deja Dup / restic exactly)
 
@@ -121,7 +130,7 @@ Review the dry run before `--apply`, as with everything else.
 - Directory inodes themselves are not counted (`du` counts them; roughly 4K per dir).
 - `CACHEDIR.TAG` is detected by presence; restic also checks the file's signature. In practice every tool writes a valid one, and dupsize's own tags carry the real signature.
 - `savings` analyzes the first include root (or the path you pass); setups with several include roots are rare.
-- The walker is deliberately sequential: a cold full-home walk runs in ~9 s here, well under the point where a parallel walker would pay for its complexity.
+- The walker is sequential; a cold full-home walk took ~9 s on the machine dupsize was written for, and that felt like enough. Parallelism is the obvious upgrade if it ever stops being so.
 
 ## License
 
