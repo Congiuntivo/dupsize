@@ -126,15 +126,19 @@ seeding on a schedule. Three steps with systemd user units:
    ExecStart=%h/.cargo/bin/dupsize ignore auto --apply
    ```
 
-2. Save the timer at `~/.config/systemd/user/dupsize.timer`:
+2. Save the timer at `~/.config/systemd/user/dupsize.timer`. It is
+   uptime-based rather than wall-clock: about three runs a week while
+   the machine is actually on, so nothing depends on it being awake at
+   any particular hour:
 
    ```ini
    [Unit]
-   Description=weekly dupsize marker seeding
+   Description=dupsize marker seeding
 
    [Timer]
-   OnCalendar=weekly
-   Persistent=true
+   # 168h / 3 = 56h between runs, counted from the last activation
+   OnBootSec=15min
+   OnUnitActiveSec=56h
 
    [Install]
    WantedBy=timers.target
