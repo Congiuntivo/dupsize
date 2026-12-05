@@ -1,15 +1,24 @@
 # dupsize
 
-What would your Déjà Dup backup *actually* contain? `du` can't tell you: it knows nothing about Deja Dup's exclude list, its built-in ignores, or the `.deja-dup-ignore` / `CACHEDIR.TAG` marker files that restic honors. dupsize walks your home with exactly the same rules a backup run applies, so the number you see is the number you would back up.
+What would your [Déjà Dup](https://apps.gnome.org/DejaDup/) backup
+*actually* contain? How can I avoid having a ginormous `.venv` stuck
+in my incremental backup?
 
-On a real-world machine this makes a difference: the same laptop that `du` reports as ~85G of home directory is really a **19G backup**, because cargo puts a `CACHEDIR.TAG` in every `target/`, uv puts one in every `.venv`, and Deja Dup skips all of it.
+dupsize answers both: the exact size of the next backup, and junk
+directories kept out of it by placing `.deja-dup-ignore` /
+`CACHEDIR.TAG` marker files that restic honors. And if you don't want
+bad surprises, a cron job can spread those markers on a schedule, so
+new junk gets ignored before it ever becomes one.
 
-Inspired by [deja-dup-auto-ignore](https://github.com/upsuper/deja-dup-auto-ignore), which seeds those marker files by hand; dupsize grew into measuring and reporting on what they save you.
+Inspired by [deja-dup-auto-ignore](https://github.com/upsuper/deja-dup-auto-ignore),
+which seeds those marker files by hand; dupsize grew into measuring
+and reporting on what they save you.
 
 ## Install
 
     cargo build --release
     cp target/release/dupsize ~/.local/bin/
+    dupsize init     # first run: write the patterns file and rules snapshot
 
 ## Quick start
 
