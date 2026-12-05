@@ -22,6 +22,18 @@ From crates.io:
 cargo install dupsize
 ```
 
+Or grab the prebuilt static binary from the
+[releases](https://github.com/Congiuntivo/dupsize/releases) (x86_64 Linux):
+
+```shell
+curl -LO https://github.com/Congiuntivo/dupsize/releases/latest/download/dupsize-x86_64-unknown-linux-musl.tar.gz
+tar xzf dupsize-x86_64-unknown-linux-musl.tar.gz
+cp dupsize ~/.local/bin/
+```
+
+The release also ships a `checksums.txt` if you want to verify the
+download (`sha256sum -c checksums.txt`).
+
 Or build from source:
 
 ```shell
